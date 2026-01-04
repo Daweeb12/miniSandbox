@@ -1,5 +1,5 @@
 #include "sandbox.h"
-#include <sys/syscall.h>    /* Definition of SYS_* constants */
+#include <sys/syscall.h>   
 #include <unistd.h>
 #include <sys/prctl.h>
 #include <seccomp.h>
@@ -11,7 +11,7 @@
 
 scmp_filter_ctx sandbox_init(scmp_filter_ctx ctx) {
 
-    ctx = seccomp_init(SCMP_ACT_ALLOW);  // kill by default
+    ctx = seccomp_init(SCMP_ACT_ALLOW);  //allow 
     if (!(ctx)) { perror("seccomp_init"); exit(1); }
     seccomp_rule_add(ctx, SCMP_ACT_ALLOW, SCMP_SYS(read), 0);
     seccomp_rule_add(ctx, SCMP_ACT_ALLOW, SCMP_SYS(write), 0);
@@ -34,7 +34,8 @@ void load_network_filter(scmp_filter_ctx ctx){
     seccomp_rule_add(ctx, SCMP_ACT_TRAP, SCMP_SYS(socket), 0);
     seccomp_rule_add(ctx, SCMP_ACT_TRAP, SCMP_SYS(connect), 0);
     seccomp_rule_add(ctx, SCMP_ACT_TRAP, SCMP_SYS(sendto), 0);
-    seccomp_rule_add(ctx, SCMP_ACT_ALLOW, SCMP_SYS(recvfrom), 0);
+    seccomp_rule_add(ctx, SCMP_ACT_TRAP, SCMP_SYS(recvfrom), 0);
+
     seccomp_load(ctx);
 }
 
