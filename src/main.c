@@ -11,30 +11,30 @@
 #include <stdio.h>
 #include <sys/user.h>
 #include <sys/syscall.h>
-#include <signal.h>
 #include <stdlib.h>
-
-void sigsys_handler(int sig, siginfo_t *info, void *ctx) {
-    printf("Blocked syscall! Syscall number: %d\n", info->si_syscall);
-    exit(1);
-}
 
 int main() {
 
-    scmp_filter_ctx ctx;
-    sandbox_init(&ctx);
+    scmp_filter_ctx ctx = sandbox_init();
+    if (!ctx) { perror("seccomp_init"); exit(1); }
+
     load_network_filter(ctx);
-    if (!fork()){
+    pid_t child = fork();
+    if (child == 0){
         if (write(1,"trying write\n", 10) < 0){
             perror("write");
         }
-        ptrace(PTRACE_TRACEME, 0, NULL, NULL);
         execl("./tests/net_test", "./tests/net_test", NULL);
+        exit(1);
     }else{
         int status ; 
-        waitpid(0, &status, 0);
+        pid_t wait_pid  = waitpid(child, &status, 0);
+        if (wait_pid == -1){
+            perror("waitpid");
+            exit(1);
+        }
         if(WIFEXITED(status) || WIFSIGNALED(status))
-            printf("Child exited with status %d\n", WEXITSTATUS(status));
+            printf("Child exited with status %d\n Signaled %d\n", WEXITSTATUS(status), WTERMSIG(status));
     }
     seccomp_release(ctx);
 
