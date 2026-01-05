@@ -8,6 +8,7 @@
 #include <sys/wait.h>
 #include <sys/types.h>
 #include <unistd.h>
+#include <sys/ioctl.h>
 #include <stdio.h>
 #include <sys/user.h>
 #include <sys/syscall.h>
@@ -18,6 +19,75 @@
 #include <stdlib.h>
 #include <sys/socket.h>
 #include <sys/types.h>
+#include <stdlib.h>
+#include "handler.h"
+#include <linux/seccomp.h>
+
+
+
+static int kseccomp(unsigned int op, unsigned int flags, void *args)
+{
+    return syscall(__NR_seccomp, op, flags, args);
+}
+
+struct seccomp_notif *req;
+struct seccomp_notif_resp *resp;
+struct seccomp_notif_sizes sizes;
+
+void print_reg_info(struct user_regs_struct *regs);
+// int read_child_sockaddr(pid_t child, void *remote_addr, struct sockaddr_in *addr);
+
+int main()
+{
+    if (kseccomp(SECCOMP_GET_NOTIF_SIZES, 0, &sizes) < 0) {
+        perror("SECCOMP_GET_NOTIF_SIZES");
+        exit(1);
+    }
+
+    req  = calloc(1, sizes.seccomp_notif);
+    resp = calloc(1, sizes.seccomp_notif_resp);
+
+    if (!req || !resp) {
+        perror("calloc");
+        exit(1);
+    }
+  
+    int notify_fd = sandbox_init();
+    if (notify_fd < 0) {
+        perror("sandbox_init");
+        exit(1);
+    }
+    pid_t child = fork();
+    if (child == 0)
+    {
+        
+        execl("./tests/net_test", "./tests/net_test", NULL);
+        exit(1);
+    }
+    while (1) {
+        memset(req, 0, sizes.seccomp_notif);
+        memset(resp, 0, sizes.seccomp_notif_resp);
+        if (seccomp_notify_receive(notify_fd, req) < 0) {
+            perror("seccomp_notify_receive");
+            exit(1);
+        }
+
+        resp->id = req->id;
+        printf("Received notification for syscall %d from pid %d\n", req->data.nr, child);
+        if (handle_syscall(req, resp) < 0) {
+            printf("Failed to handle syscall\n");
+        }
+
+        if (seccomp_notify_respond(notify_fd , resp) < 0) {
+            perror("seccomp_notify_respond");
+            exit(1);
+        }
+
+
+    }
+
+    return 0;
+}
 
 void print_reg_info(struct user_regs_struct *regs)
 {
@@ -31,74 +101,4 @@ void print_reg_info(struct user_regs_struct *regs)
     printf("RDI: %llx\n", regs->rdi);
     printf("RIP: %llx\n", regs->rip);
     printf("RSP: %llx\n", regs->rsp);
-}
-int read_child_sockaddr(pid_t child, void *remote_addr, struct sockaddr_in *addr)
-{
-    struct iovec local = {addr, sizeof(*addr)};
-    struct iovec remote = {remote_addr, sizeof(*addr)};
-    ssize_t n = process_vm_readv(child, &local, 1, &remote, 1, 0);
-    return (n == sizeof(*addr));
-}
-int main()
-{
-    static int in_syscall = 0;
-    scmp_filter_ctx ctx = sandbox_init();
-    if (!ctx)
-    {
-        perror("seccomp_init");
-        exit(1);
-    }
-
-    load_network_filter(ctx);
-    pid_t child = fork();
-    if (child == 0)
-    {
-        ptrace(PTRACE_TRACEME, 0, 0, 0);
-        execl("./tests/net_test", "./tests/net_test", NULL);
-        exit(1);
-    }
-    while (1)
-    {
-        int status;
-        waitpid(child, &status, 0);
-
-        if (WIFEXITED(status))
-        {
-            printf("Child exited with status %d\n", WEXITSTATUS(status));
-            break;
-        }
-
-        if (WIFSTOPPED(status) && WSTOPSIG(status) == SIGSYS)
-        {
-            struct user_regs_struct regs;
-            ptrace(PTRACE_GETREGS, child, 0, &regs);
-            if (regs.orig_rax == SYS_connect)
-            {
-
-                // Try reading sockaddr_in from child memory
-                struct sockaddr_in addr;
-                if (read_child_sockaddr(child, (void *)regs.rsi, &addr))
-                {
-                    if (ntohs(addr.sin_port) == 3939 && in_syscall == 0)
-                    {
-                        printf("Connection to port 3939 blocked by sandbox!\n");
-                        printf("Blocked connect() syscall!\n");
-                        printf("sockfd = %lld\n", regs.rdi);
-                        printf("Attempted connect to %s:%d\n",
-                        inet_ntoa(addr.sin_addr), ntohs(addr.sin_port));
-                    }else if (in_syscall){
-                        
-                    }
-                }
-                else
-                {
-                    printf("Failed to read child sockaddr\n");
-                }
-            }
-        }
-        ptrace(PTRACE_SYSCALL, child, 0, 0);
-    }
-    seccomp_release(ctx);
-
-    return 0;
 }

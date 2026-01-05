@@ -1,0 +1,102 @@
+#include "handler.h"
+#include "network.h"
+#include <arpa/inet.h>
+#include <stdio.h>
+#include <sys/socket.h>
+#include <sys/types.h>
+#include <sys/uio.h>
+#include <unistd.h>
+#include <seccomp.h>
+#include <errno.h>
+
+
+int read_child_sockaddr(pid_t child, void *remote_addr, struct sockaddr_in *addr);
+int handle_connect_syscall(struct seccomp_notif *req, struct seccomp_notif_resp *resp);
+int handle_read_syscall(struct seccomp_notif *req, struct seccomp_notif_resp *resp);
+int handle_write_syscall(struct seccomp_notif *req, struct seccomp_notif_resp* resp);
+
+static int allowed_ports[] = {123,8080};
+
+int handle_syscall(struct seccomp_notif *req , struct seccomp_notif_resp *resp)
+{
+    printf("Intercepted syscall: %d\n", req->data.nr);
+    switch (req->data.nr)
+    {
+        case __NR_connect:
+            handle_connect_syscall(req, resp);
+            break;
+        case __NR_read:
+            handle_read_syscall(req, resp);
+            break;
+        case __NR_write:
+            handle_write_syscall(req, resp);
+            break;
+        default:
+            resp->id = req->id;
+            resp->error = 0;
+            resp->val = 0;
+            resp->flags = SECCOMP_USER_NOTIF_FLAG_CONTINUE;
+            return -1;
+    }
+    return 0;
+
+};
+
+
+int read_child_sockaddr(pid_t child, void *remote_addr, struct sockaddr_in *addr)
+{
+    struct iovec local = {addr, sizeof(*addr)};
+    struct iovec remote = {remote_addr, sizeof(*addr)};
+    ssize_t n = process_vm_readv(child, &local, 1, &remote, 1, 0);
+    return (n == sizeof(*addr));
+}
+
+int handle_connect_syscall(struct seccomp_notif *req, struct seccomp_notif_resp *resp)
+{
+        pid_t child = req->pid;
+        resp->error = 0;
+        resp->val = 0 ; 
+        resp->flags = 0;
+        
+        struct sockaddr_in addr;
+        if (read_child_sockaddr(child, (void*)req->data.args[1], &addr)<0) {
+            resp->error = 0;
+            resp->val   = 0;
+            resp->flags = SECCOMP_USER_NOTIF_FLAG_CONTINUE;
+            return -1 ;
+        }
+        if (addr.sin_family == AF_INET) {
+            if (is_port_allowed(&addr, allowed_ports, sizeof(allowed_ports) / sizeof(allowed_ports[0]))) {
+                printf("Denying connection to %s:%d\n",
+                    inet_ntoa(addr.sin_addr), ntohs(addr.sin_port));
+                resp->error = EPERM;
+                resp->flags = SECCOMP_USER_NOTIF_FLAG_CONTINUE;
+                return 1 ; 
+            }
+                printf("Allowing connection to %s:%d\n",
+                inet_ntoa(addr.sin_addr), ntohs(addr.sin_port));
+        } else if (addr.sin_family == AF_INET6) {
+            printf("Intercepted connect() to [IPv6]:%d\n",
+                ntohs(addr.sin_port));
+        }else{
+
+            resp->flags = SECCOMP_USER_NOTIF_FLAG_CONTINUE;
+            printf("Unknown address family: %d\n", addr.sin_family);
+
+            return -1 ; 
+        }
+        resp->flags = SECCOMP_USER_NOTIF_FLAG_CONTINUE;
+        resp->error = 0 ; 
+        return 0;
+}
+
+
+int handle_read_syscall(struct seccomp_notif *req, struct seccomp_notif_resp *resp)
+{
+    return 0 ; 
+}
+
+int handle_write_syscall(struct seccomp_notif *req, struct seccomp_notif_resp *resp)
+{
+    return 0 ; 
+}
