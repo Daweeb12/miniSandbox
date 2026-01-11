@@ -20,7 +20,7 @@ int allow_syscalls[] = {
     SCMP_SYS(set_robust_list),
     SCMP_SYS(rt_sigaction),
     SCMP_SYS(rt_sigprocmask),
-    SCMP_SYS(sigaltstack),
+SCMP_SYS(sigaltstack),
     SCMP_SYS(futex),
     SCMP_SYS(getpid),
     SCMP_SYS(exit),
@@ -60,22 +60,26 @@ int allow_syscalls[] = {
     // SCMP_SYS(accept),
     SCMP_SYS(socket),
     SCMP_SYS(socketpair),
+    SCMP_SYS(process_vm_readv),
+    SCMP_SYS(dup2),
+    SCMP_SYS(dup),
+    SYS_fcntl,
+
 
 
 };
 
 int sandbox_init() {
-    scmp_filter_ctx ctx = seccomp_init(SCMP_ACT_ALLOW);
+    scmp_filter_ctx ctx = seccomp_init(SCMP_ACT_KILL);
     if (!ctx) { perror("seccomp_init"); exit(1); }
     // printf("%ld\n",sizeof(allow_syscalls)/sizeof(int));
-    // for (int i=0;i<sizeof(allow_syscalls)/sizeof(int);i++){
-    //     seccomp_rule_add(ctx, SCMP_ACT_ALLOW, allow_syscalls[i], 0);
-    // }
+    for (int i=0;i<sizeof(allow_syscalls)/sizeof(int);i++){
+        seccomp_rule_add(ctx, SCMP_ACT_ALLOW, allow_syscalls[i], 0);
+    }
     seccomp_rule_add(ctx, SCMP_ACT_NOTIFY, SCMP_SYS(connect), 0);
     seccomp_rule_add(ctx, SCMP_ACT_NOTIFY, SCMP_SYS(accept), 0);
     seccomp_rule_add(ctx, SCMP_ACT_NOTIFY, SCMP_SYS(bind), 0);
-    seccomp_rule_add(ctx, SCMP_ACT_NOTIFY, SCMP_SYS(listen), 0);
-
+    seccomp_rule_add(ctx, SCMP_ACT_NOTIFY, SYS_mkdir, 0);
     if (seccomp_load(ctx) < 0) { perror("seccomp_load"); exit(1); }
 
     int fd = seccomp_notify_fd(ctx);

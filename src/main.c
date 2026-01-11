@@ -22,6 +22,7 @@
 #include <stdlib.h>
 #include "handler.h"
 #include <linux/seccomp.h>
+#include <errno.h>
 
 
 
@@ -68,13 +69,23 @@ int main()
         memset(req, 0, sizes.seccomp_notif);
         memset(resp, 0, sizes.seccomp_notif_resp);
         if (seccomp_notify_receive(notify_fd, req) < 0) {
+             if (errno == ENOENT) {
+                // Target process has exited
+                printf("Target process exited\n");
+                break;
+            } else if (errno == EINTR) {
+                // Interrupted by signal (like SIGCHLD), continue
+                continue;
+            }
+            perror("seccomp_notify_receive");
+            break;
             perror("seccomp_notify_receive");
             exit(1);
         }
 
         resp->id = req->id;
         printf("Received notification for syscall %d from pid %d\n", req->data.nr, child);
-        if (handle_syscall(req, resp) < 0) {
+        if (handle_syscall(req, resp,notify_fd) < 0) {
             printf("Failed to handle syscall\n");
         }
 

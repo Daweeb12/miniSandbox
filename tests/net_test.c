@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <netdb.h>
+#include <errno.h>
 
 int main() {
     int sockfd;
@@ -32,7 +33,7 @@ int main() {
         perror("connect");
         close(sockfd);
         freeaddrinfo(res);
-        exit(1);
+        exit(errno);
     }else{
         printf("Connected successfully\n");
     }
