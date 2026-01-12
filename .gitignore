@@ -1,0 +1,4 @@
+.vscode/*
+log
+*.log
+*_test.c

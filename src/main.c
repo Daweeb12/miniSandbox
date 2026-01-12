@@ -8,35 +8,107 @@
 #include <sys/wait.h>
 #include <sys/types.h>
 #include <unistd.h>
+#include <sys/ioctl.h>
 #include <stdio.h>
 #include <sys/user.h>
 #include <sys/syscall.h>
 #include <stdlib.h>
+#include <signal.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <stdlib.h>
+#include <sys/socket.h>
+#include <sys/types.h>
+#include <stdlib.h>
+#include "handler.h"
+#include <linux/seccomp.h>
+#include <errno.h>
 
-int main() {
 
-    scmp_filter_ctx ctx = sandbox_init();
-    if (!ctx) { perror("seccomp_init"); exit(1); }
+static int kseccomp(unsigned int op, unsigned int flags, void *args)
+{
+    return syscall(__NR_seccomp, op, flags, args);
+}
 
-    load_network_filter(ctx);
+struct seccomp_notif *req;
+struct seccomp_notif_resp *resp;
+struct seccomp_notif_sizes sizes;
+
+void print_reg_info(struct user_regs_struct *regs);
+// int read_child_sockaddr(pid_t child, void *remote_addr, struct sockaddr_in *addr);
+
+int main()
+{
+    if (kseccomp(SECCOMP_GET_NOTIF_SIZES, 0, &sizes) < 0) {
+        perror("SECCOMP_GET_NOTIF_SIZES");
+        exit(1);
+    }
+
+    req  = calloc(1, sizes.seccomp_notif);
+    resp = calloc(1, sizes.seccomp_notif_resp);
+
+    if (!req || !resp) {
+        perror("calloc");
+        exit(1);
+    }
+  
+    int notify_fd = sandbox_init();
+    if (notify_fd < 0) {
+        perror("sandbox_init");
+        exit(1);
+    }
     pid_t child = fork();
-    if (child == 0){
-        if (write(1,"trying write\n", 10) < 0){
-            perror("write");
-        }
+    if (child == 0)
+    {
+        
         execl("./tests/net_test", "./tests/net_test", NULL);
         exit(1);
-    }else{
-        int status ; 
-        pid_t wait_pid  = waitpid(child, &status, 0);
-        if (wait_pid == -1){
-            perror("waitpid");
+    }
+    while (1) {
+        memset(req, 0, sizes.seccomp_notif);
+        memset(resp, 0, sizes.seccomp_notif_resp);
+        
+        int ret = seccomp_notify_receive(notify_fd, req);
+        if (ret < 0) {
+        if (errno == EINTR)
+            continue;
+        else if (errno == EBADF || errno == EINVAL) {
+            break;
+        } else {
+            perror("seccomp_notify_receive");
             exit(1);
         }
-        if(WIFEXITED(status) || WIFSIGNALED(status))
-            printf("Child exited with status %d\n Signaled %d\n", WEXITSTATUS(status), WTERMSIG(status));
     }
-    seccomp_release(ctx);
 
+        resp->id = req->id;
+        printf("Received notification for syscall %d from pid %d\n", req->data.nr, child);
+        if (handle_syscall(req, resp,notify_fd) < 0) {
+            printf("Failed to handle syscall\n");
+        }
+        int err = 0;
+        if (seccomp_notify_respond(notify_fd , resp) < 0) {
+            
+            perror("seccomp_notify_respond");
+            exit(1);
+        }
+
+
+    }
+    wait(child);
+    close(notify_fd);
     return 0;
+}
+
+void print_reg_info(struct user_regs_struct *regs)
+{
+    if (regs == NULL)
+        return;
+    printf("RAX: %llx\n", regs->rax);
+    printf("RBX: %llx\n", regs->rbx);
+    printf("RCX: %llx\n", regs->rcx);
+    printf("RDX: %llx\n", regs->rdx);
+    printf("RSI: %llx\n", regs->rsi);
+    printf("RDI: %llx\n", regs->rdi);
+    printf("RIP: %llx\n", regs->rip);
+    printf("RSP: %llx\n", regs->rsp);
 }
