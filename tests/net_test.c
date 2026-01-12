@@ -3,7 +3,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include<errno.h>
 #include <netdb.h>
+#include <errno.h>
+#include <stdio.h>
 
 int main() {
     int sockfd;
@@ -27,12 +30,11 @@ int main() {
     }
 
 
-    if (connect(sockfd, res->ai_addr, res->ai_addrlen) != 0 ) {
-        printf("child did not connect");
+    if ((errno = connect(sockfd, res->ai_addr, res->ai_addrlen) )!= 0 ) {
         perror("connect");
         close(sockfd);
         freeaddrinfo(res);
-        exit(1);
+        exit(errno);
     }else{
         printf("Connected successfully\n");
     }
