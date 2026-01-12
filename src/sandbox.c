@@ -6,6 +6,7 @@
 #include <errno.h>
 #include <stdlib.h>
 #include <stdlib.h>
+#include <sys/uio.h>
 #include <stdio.h>
 
 
@@ -21,6 +22,7 @@ int allow_syscalls[] = {
     SCMP_SYS(rt_sigaction),
     SCMP_SYS(rt_sigprocmask),
     SCMP_SYS(sigaltstack),
+    SYS_exit_group,
     SCMP_SYS(futex),
     SCMP_SYS(getpid),
     SCMP_SYS(exit),
@@ -60,17 +62,22 @@ int allow_syscalls[] = {
     // SCMP_SYS(accept),
     SCMP_SYS(socket),
     SCMP_SYS(socketpair),
+    SYS_process_vm_readv,
+    SCMP_SYS(dup2), 
+    SCMP_SYS(dup), 
+    SYS_fcntl
+
 
 
 };
 
 int sandbox_init() {
-    scmp_filter_ctx ctx = seccomp_init(SCMP_ACT_ALLOW);
+    scmp_filter_ctx ctx = seccomp_init(SCMP_ACT_KILL);
     if (!ctx) { perror("seccomp_init"); exit(1); }
     // printf("%ld\n",sizeof(allow_syscalls)/sizeof(int));
-    // for (int i=0;i<sizeof(allow_syscalls)/sizeof(int);i++){
-    //     seccomp_rule_add(ctx, SCMP_ACT_ALLOW, allow_syscalls[i], 0);
-    // }
+    for (int i=0;i<sizeof(allow_syscalls)/sizeof(int);i++){
+        seccomp_rule_add(ctx, SCMP_ACT_ALLOW, allow_syscalls[i], 0);
+    }
     seccomp_rule_add(ctx, SCMP_ACT_NOTIFY, SCMP_SYS(connect), 0);
     seccomp_rule_add(ctx, SCMP_ACT_NOTIFY, SCMP_SYS(accept), 0);
     seccomp_rule_add(ctx, SCMP_ACT_NOTIFY, SCMP_SYS(bind), 0);
@@ -80,6 +87,7 @@ int sandbox_init() {
 
     int fd = seccomp_notify_fd(ctx);
     if (fd < 0) { perror("seccomp_notify_fd"); exit(1); }
+    seccomp_release(ctx);
 
     return fd;
 }

@@ -22,7 +22,7 @@
 #include <stdlib.h>
 #include "handler.h"
 #include <linux/seccomp.h>
-
+#include <errno.h>
 
 
 static int kseccomp(unsigned int op, unsigned int flags, void *args)
@@ -67,25 +67,35 @@ int main()
     while (1) {
         memset(req, 0, sizes.seccomp_notif);
         memset(resp, 0, sizes.seccomp_notif_resp);
-        if (seccomp_notify_receive(notify_fd, req) < 0) {
+        
+        int ret = seccomp_notify_receive(notify_fd, req);
+        if (ret < 0) {
+        if (errno == EINTR)
+            continue;
+        else if (errno == EBADF || errno == EINVAL) {
+            break;
+        } else {
             perror("seccomp_notify_receive");
             exit(1);
         }
+    }
 
         resp->id = req->id;
         printf("Received notification for syscall %d from pid %d\n", req->data.nr, child);
         if (handle_syscall(req, resp) < 0) {
             printf("Failed to handle syscall\n");
         }
-
+        int err = 0;
         if (seccomp_notify_respond(notify_fd , resp) < 0) {
+            
             perror("seccomp_notify_respond");
             exit(1);
         }
 
 
     }
-
+    wait(child);
+    close(notify_fd);
     return 0;
 }
 
