@@ -28,3 +28,15 @@ void log_attempt(struct sockaddr_in *addr , int fd){
         return;
     }
 }
+
+
+int is_path_allowed(char* path , char** paths , size_t len){
+    if (paths == NULL || path == NULL)return -1 ; 
+    for (int i = 0 ; i < len ; i++){
+        if (paths[i]!=NULL && strlen(paths[i]) == strlen(path) && strncmp(paths[i] , path , strlen(path)))
+            return 0 ; 
+    }
+    return 1 ;
+
+    
+}

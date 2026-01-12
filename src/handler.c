@@ -1,5 +1,6 @@
 #include "handler.h"
 #include "network.h"
+#include "get_file_path.h"
 #include <arpa/inet.h>
 #include <stdio.h>
 #include <sys/socket.h>
@@ -10,15 +11,18 @@
 #include <errno.h>
 
 #define MAX_PATH 100
+#define MAX_PATH 100
 
 int read_child_sockaddr(pid_t child, void *remote_addr, struct sockaddr_in *addr);
 int handle_connect_syscall(struct seccomp_notif *req, struct seccomp_notif_resp *resp);
 int handle_mkdir_syscall(struct seccomp_notif *req , struct seccomp_notif_resp *resp);
 int handle_chmod_syscall(struct seccomp_notif *req , struct seccomp_notif_resp *resp);
+int handle_mkdir_syscall(struct seccomp_notif *req , struct seccomp_notif_resp *resp);
+int handle_chmod_syscall(struct seccomp_notif *req , struct seccomp_notif_resp *resp);
 
 static int allowed_ports[] = {3933,8080};
 
-int handle_syscall(struct seccomp_notif *req , struct seccomp_notif_resp *resp)
+int handle_syscall(struct seccomp_notif *req , struct seccomp_notif_resp *resp,  int notify_fd)
 {
     printf("Intercepted syscall: %d\n", req->data.nr);
     switch (req->data.nr)
@@ -26,6 +30,12 @@ int handle_syscall(struct seccomp_notif *req , struct seccomp_notif_resp *resp)
         case __NR_connect:
             handle_connect_syscall(req, resp);
             break;
+        case __NR_mkdir:
+            handle_mkdir_syscall(req,resp);
+            break ; 
+        case __NR_chmod:
+            handle_chmod_syscall(req,resp);
+            break ; 
         case __NR_mkdir:
             handle_mkdir_syscall(req,resp);
             break ; 
@@ -102,6 +112,7 @@ resp->flags = SECCOMP_USER_NOTIF_FLAG_CONTINUE;
 }
 
 
+int handle_mkdir_syscall(struct seccomp_notif *req, struct seccomp_notif_resp *resp)
 int handle_mkdir_syscall(struct seccomp_notif *req, struct seccomp_notif_resp *resp)
 {
 

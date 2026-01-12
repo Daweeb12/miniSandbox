@@ -2,7 +2,7 @@ CC = gcc
 CFLAGS = -Wall -Iinclude -g
 LDFLAGS = -lseccomp
 
-SRC = src/main.c src/sandbox.c src/profile.c src/handler.c src/network.c
+SRC = src/main.c src/sandbox.c src/profile.c src/handler.c src/network.c src/get_file_path.c
 OUT = bin/sandbox
 
 all: $(OUT)
